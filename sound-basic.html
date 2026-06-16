@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POKE / BEEP / SOUND — sound in 8-bit BASIC</title>
+<style>
+  /* ---- tokens ---------------------------------------------------------
+     Palette: amber-phosphor terminal. Background is near-black CRT glass,
+     foreground is the warm P3 amber of a 1980 monitor. The abstraction
+     axis gets its own ramp: cold (absence) -> amber (raw) -> green (named
+     vocabulary), so colour itself carries the materialist argument.
+     Type: VT323 for the machine voice, Space Mono for data/annotation.
+  -------------------------------------------------------------------- */
+  @import url('https://fonts.googleapis.com/css2?family=VT323&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap');
+
+  :root{
+    --glass:#0c0a08;
+    --glass-2:#141009;
+    --amber:#ffb12e;
+    --amber-dim:#a8741c;
+    --amber-faint:#5a4012;
+    --ink:#f4e3bf;
+    --ink-dim:#9c886a;
+    --line:#33271266;
+    /* abstraction ramp: 0 absence -> 4 vocabulary */
+    --ab0:#3a4d5c; /* absence — cold blue-grey */
+    --ab1:#b5502a; /* raw address — burnt red */
+    --ab2:#d98a1f; /* data-driven — ember */
+    --ab3:#ffb12e; /* named primitive — amber */
+    --ab4:#7fd66b; /* vocabulary — phosphor green */
+    --focus:#7fd66b;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--glass);color:var(--ink);
+    font-family:'Space Mono',monospace;font-size:15px;line-height:1.5;
+    background-image:
+      repeating-linear-gradient(0deg,#0000 0 2px,#00000040 2px 3px),
+      radial-gradient(120% 80% at 50% -10%, #1c150a 0%, var(--glass) 60%);
+    background-attachment:fixed;
+  }
+  @media (prefers-reduced-motion:no-preference){
+    body::after{content:"";position:fixed;inset:0;pointer-events:none;
+      background:linear-gradient(#fff1 0 1px,#0000 1px 100%);background-size:100% 4px;
+      mix-blend-mode:overlay;opacity:.25;animation:flick 6s steps(1) infinite;z-index:60}
+    @keyframes flick{50%{opacity:.18}}
+  }
+  a{color:var(--amber)}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 20px 80px}
+
+  /* ---- masthead ---- */
+  header{border-bottom:1px solid var(--amber-faint);padding-bottom:18px;margin-bottom:8px}
+  .eyebrow{font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:var(--ink-dim)}
+  h1{font-family:'VT323',monospace;font-weight:400;line-height:.92;
+     font-size:clamp(40px,9vw,86px);margin:6px 0 4px;color:var(--amber);
+     text-shadow:0 0 14px #ffb12e3d;letter-spacing:.01em}
+  h1 .slash{color:var(--amber-dim)}
+  .dek{max-width:62ch;color:var(--ink-dim);font-size:14px}
+  .dek b{color:var(--ink);font-weight:400}
+
+  /* ---- tabs ---- */
+  nav.tabs{display:flex;gap:0;margin:26px 0 22px;border:1px solid var(--amber-faint);
+    border-radius:2px;overflow:hidden;flex-wrap:wrap}
+  .tab{flex:1 1 auto;min-width:120px;background:transparent;border:0;cursor:pointer;
+    color:var(--ink-dim);font-family:'VT323',monospace;font-size:22px;letter-spacing:.04em;
+    padding:11px 14px;border-right:1px solid var(--line);transition:.15s}
+  .tab:last-child{border-right:0}
+  .tab:hover{color:var(--ink);background:#ffb12e0d}
+  .tab[aria-selected="true"]{background:var(--amber);color:#1a1206;text-shadow:none}
+  .tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+
+  .view{display:none}
+  .view.active{display:block;animation:fade .3s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.view.active{animation:none}}
+
+  .legend{display:flex;flex-wrap:wrap;gap:14px 20px;margin:0 0 20px;font-size:12px;color:var(--ink-dim)}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .chip{width:13px;height:13px;border-radius:2px;flex:none;box-shadow:0 0 6px #0008}
+
+  /* ===================== TEMPORAL: the abstraction ladder ============= */
+  .ladder-key{font-size:12px;color:var(--ink-dim);margin:-6px 0 16px}
+  .scroller{overflow-x:auto;padding-bottom:8px}
+  .grid{display:grid;position:relative;min-width:740px;
+    grid-template-columns:128px repeat(8,1fr);align-items:stretch}
+  .yr{font-family:'VT323',monospace;font-size:20px;color:var(--ink-dim);text-align:center;
+    padding:6px 0;border-bottom:1px solid var(--line)}
+  .yr.spacer{grid-column:1}
+  .rung-label{font-size:11px;color:var(--ink-dim);text-align:right;padding:0 10px 0 0;
+    align-self:center;border-right:1px dashed var(--line)}
+  .rung-label b{display:block;color:var(--ink);font-size:12px}
+  .row{display:contents}
+  .cell{border-bottom:1px solid var(--line);border-right:1px dashed var(--line);
+    min-height:54px;position:relative}
+  .node{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    font-family:'VT323',monospace;font-size:18px;line-height:1;white-space:nowrap;
+    padding:5px 9px;border-radius:2px;cursor:pointer;color:#120d05;
+    border:1px solid #0006;transition:.15s;text-shadow:none}
+  .node:hover{filter:brightness(1.15);transform:translate(-50%,-50%) scale(1.06)}
+  .node:focus-visible{outline:2px solid #fff;outline-offset:1px}
+  .node small{font-size:11px;opacity:.8;display:block;font-family:'Space Mono';margin-top:2px}
+  .node.annot::after{content:"●";position:absolute;top:-6px;right:-6px;color:var(--focus);
+    font-size:11px;text-shadow:0 0 6px var(--focus)}
+  .machtag{position:absolute;top:2px;left:6px;font-size:9px;color:#0009;font-family:'Space Mono';letter-spacing:.04em}
+
+  /* ===================== NETWORK ===================================== */
+  .netwrap{position:relative}
+  svg.net{width:100%;height:auto;display:block;background:#0000;border:1px solid var(--line);border-radius:2px}
+  .net text{font-family:'Space Mono',monospace;fill:var(--ink)}
+  .net .lbl-col{font-family:'VT323';font-size:19px;fill:var(--ink-dim);letter-spacing:.06em}
+  .net .nd{cursor:pointer}
+  .net .nd rect,.net .nd circle{transition:.15s}
+  .net .nd:hover rect, .net .nd.sel rect{stroke:#fff;stroke-width:2}
+  .net .edge{stroke:var(--amber-faint);fill:none;transition:.15s}
+  .net .edge.hot{stroke:var(--amber);stroke-width:2}
+  .net .edge.cold{opacity:.12}
+  .net .nd.dim{opacity:.22}
+  .net .subedge{stroke:var(--amber);fill:none;stroke-dasharray:4 3;stroke-width:1.4;opacity:.7;transition:.15s}
+  .net .subedge.hot{opacity:1;stroke-width:2.2}
+  .net .subedge.cold{opacity:.1}
+
+  /* ===================== PARAMETER INSPECTOR ========================= */
+  .params-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+  .pcard{border:1px solid var(--amber-faint);border-radius:2px;background:var(--glass-2);
+    padding:14px 15px 12px;position:relative}
+  .pcard h3{font-family:'VT323';font-weight:400;font-size:26px;margin:0 0 2px;color:var(--amber);letter-spacing:.02em}
+  .pcard .meta{font-size:11px;color:var(--ink-dim);margin-bottom:10px}
+  .pcard .raw{font-size:13px;color:var(--ink);background:#0006;padding:5px 8px;border-radius:2px;
+    border-left:2px solid var(--amber-dim);margin-bottom:12px;min-height:30px;white-space:pre-wrap}
+  .pcard .raw.empty{color:var(--ink-dim);font-style:italic}
+  .ptag{display:inline-block;font-size:10px;letter-spacing:.04em;padding:2px 7px;border-radius:10px;
+    border:1px solid var(--amber-faint);color:var(--ink-dim);margin:0 4px 4px 0}
+
+  /* ---- annotation block (shared) ---- */
+  .annot-box{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
+  .annot-box label{display:block;font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+    color:var(--ink-dim);margin:8px 0 3px}
+  select,textarea,input[type=text]{width:100%;background:#0007;border:1px solid var(--amber-faint);
+    color:var(--ink);font-family:'Space Mono';font-size:13px;padding:6px 8px;border-radius:2px;resize:vertical}
+  select:focus,textarea:focus,input:focus{outline:2px solid var(--focus);outline-offset:-1px;border-color:var(--focus)}
+  textarea{min-height:54px;line-height:1.45}
+
+  /* ---- detail drawer (temporal/network) ---- */
+  .drawer{position:fixed;right:0;top:0;height:100%;width:min(420px,92vw);background:var(--glass-2);
+    border-left:1px solid var(--amber);box-shadow:-20px 0 50px #000a;transform:translateX(100%);
+    transition:transform .25s ease;z-index:70;overflow-y:auto;padding:22px 22px 60px}
+  .drawer.open{transform:none}
+  @media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+  .drawer h2{font-family:'VT323';font-weight:400;font-size:34px;margin:0 0 2px;color:var(--amber)}
+  .drawer .sub{font-size:12px;color:var(--ink-dim);margin-bottom:14px}
+  .kv{display:grid;grid-template-columns:92px 1fr;gap:4px 10px;font-size:13px;margin-bottom:14px}
+  .kv dt{color:var(--ink-dim)}.kv dd{margin:0;color:var(--ink)}
+  .ab-pill{display:inline-block;padding:3px 10px;border-radius:2px;color:#120d05;font-size:12px;
+    font-family:'VT323';font-size:18px}
+  .close{position:absolute;top:14px;right:16px;background:none;border:1px solid var(--amber-faint);
+    color:var(--ink);font-family:'VT323';font-size:20px;width:34px;height:34px;border-radius:2px;cursor:pointer}
+  .close:hover{background:#ffb12e1a}
+  .save-state{font-size:11px;color:var(--focus);margin-top:6px;min-height:14px}
+  .reading{font-size:12.5px;color:var(--ink-dim);line-height:1.55;border-left:2px solid var(--amber-faint);
+    padding:2px 0 2px 12px;margin:12px 0}
+  .reading b{color:var(--ink);font-weight:400}
+
+  /* ---- sonification bar ---- */
+  .sonbar{display:flex;align-items:center;gap:14px 16px;flex-wrap:wrap;margin:16px 0 4px;
+    border:1px solid var(--amber-faint);border-radius:2px;padding:11px 14px;background:#160f0699}
+  .son-play{background:var(--amber);color:#1a1206;border:0;font-family:'VT323';font-size:22px;
+    padding:5px 18px;border-radius:2px;cursor:pointer;text-shadow:none;flex:none}
+  .son-play:hover{filter:brightness(1.1)}
+  .son-play.playing{background:var(--ab4)}
+  .son-play:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .son-cap{font-size:12px;color:var(--ink-dim);flex:1 1 280px;min-width:220px}
+  .son-cap b{color:var(--ink);font-weight:400}
+  .son-toggle{font-size:12px;color:var(--ink-dim);display:inline-flex;align-items:center;gap:6px;cursor:pointer;flex:none}
+  .son-toggle input{width:auto;accent-color:var(--amber)}
+  .node.sounding{box-shadow:0 0 0 2px #fff, 0 0 16px var(--ab4)}
+
+  /* ---- dialects ---- */
+  .dia-h{font-family:'VT323';font-weight:400;font-size:23px;color:var(--ink);letter-spacing:.05em;
+    margin:22px 0 10px;border-bottom:1px solid var(--line);padding-bottom:4px}
+  .dia-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+  .dcard{border:1px solid var(--amber-faint);border-radius:2px;background:var(--glass-2);padding:15px 16px}
+  .dcard h3{font-family:'VT323';font-weight:400;font-size:27px;margin:0 0 1px;color:var(--amber);letter-spacing:.02em}
+  .dcard .who{font-size:13px;color:var(--ink);margin:6px 0 2px}
+  .dcard .who b{color:var(--ink-dim);font-weight:400;font-size:11px;letter-spacing:.14em;text-transform:uppercase;display:block;margin-bottom:1px}
+  .dcard .lin{font-size:12px;color:var(--ink-dim);margin:8px 0 0;line-height:1.5}
+  .dcard .cmds{margin-top:11px;display:flex;flex-wrap:wrap;gap:5px}
+  .dcard .cmds button{font-family:'VT323';font-size:16px;background:#0007;border:1px solid var(--amber-faint);
+    color:var(--ink);padding:2px 9px;border-radius:2px;cursor:pointer}
+  .dcard .cmds button.silent{color:var(--ink-dim);border-style:dashed;cursor:default}
+  .dcard .cmds button:not(.silent):hover{background:#ffb12e1a;color:var(--amber)}
+  .dcard .src{display:inline-block;margin-top:9px;font-size:10px;color:var(--amber-dim)}
+
+  /* ---- data table ---- */
+  .dtable{border-collapse:collapse;width:100%;min-width:640px;font-size:12.5px}
+  .dtable th,.dtable td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+  .dtable th{font-family:'VT323';font-size:17px;color:var(--amber);font-weight:400;letter-spacing:.04em;background:#160f06}
+  .dtable td{color:var(--ink)}
+  .dtable tr:hover td{background:#ffb12e0a}
+  .dtable .absent{color:var(--ink-dim);font-style:italic}
+
+  footer{margin-top:48px;border-top:1px solid var(--line);padding-top:16px;font-size:11px;color:var(--ink-dim)}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 22px}
+  .btn{background:#0007;border:1px solid var(--amber-faint);color:var(--ink);font-family:'VT323';
+    font-size:18px;padding:5px 14px;border-radius:2px;cursor:pointer}
+  .btn:hover{background:#ffb12e14;color:var(--amber)}
+  .btn:focus-visible{outline:2px solid var(--focus)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Critical Code Studies · materialist reading</div>
+    <h1>POKE<span class="slash"> / </span>BEEP<span class="slash"> / </span>SOUND</h1>
+    <p class="dek">How sound entered — and was withheld from — home-computer BASIC, 1978&ndash;1985.
+    On these machines a <b>concept of sound</b> is whatever the language gives you words for. Where there is no
+    chip there is no command; where there is the most powerful chip (the C64's SID) there are still
+    no words for it, only a memory address to poke. Trace that across three views, and annotate as you go.</p>
+  </header>
+
+  <div class="sonbar" id="sonbar">
+    <button class="son-play" id="sonall" aria-label="Play the whole sequence">▶ Sonify the timeline</button>
+    <span class="son-cap">Each command is voiced by its <b>possibility-space</b>: absence = silence, raw access = a single
+      flat tone, vocabulary = a richer chord across voices. Listen to sound climb into the language — then fall back at the C64.</span>
+    <label class="son-toggle"><input type="checkbox" id="sonhover"> voice on hover/click</label>
+  </div>
+
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" role="tab" aria-selected="true"  id="t-time" aria-controls="v-time">⌁ Temporal</button>
+    <button class="tab" role="tab" aria-selected="false" id="t-net"  aria-controls="v-net">⌗ Network</button>
+    <button class="tab" role="tab" aria-selected="false" id="t-par"  aria-controls="v-par">≣ Parameters</button>
+    <button class="tab" role="tab" aria-selected="false" id="t-dia"  aria-controls="v-dia">⌥ Dialects</button>
+    <button class="tab" role="tab" aria-selected="false" id="t-data" aria-controls="v-data">⌸ Data</button>
+  </nav>
+
+  <!-- ============ TEMPORAL ============ -->
+  <section class="view active" id="v-time" role="tabpanel" aria-labelledby="t-time">
+    <div class="legend" id="legend"></div>
+    <p class="ladder-key">Vertical position = degree of abstraction. Read upward: from sound as a side-effect of touching
+      hardware, to sound as named musical vocabulary. Notice the Commodore 64 sits high in capability yet low in language.</p>
+    <div class="scroller"><div class="grid" id="grid"></div></div>
+  </section>
+
+  <!-- ============ NETWORK ============ -->
+  <section class="view" id="v-net" role="tabpanel" aria-labelledby="t-net" hidden>
+    <p class="ladder-key">Command → Sound chip → Designer. Click any node to trace its connections — the silicon and
+      the firms beneath the language. One chip can underwrite a whole vocabulary (BBC) or many machines may bottom out
+      at the same act of raw memory access.</p>
+    <div class="netwrap"><div id="netmount"></div></div>
+  </section>
+
+  <!-- ============ PARAMETERS ============ -->
+  <section class="view" id="v-par" role="tabpanel" aria-labelledby="t-par" hidden>
+    <p class="ladder-key">What does each parameter actually <i>address</i> — a memory location, a perceptual/musical
+      quantity, a structural unit, or a raw value? Classify each one, count the expressive surface, and note what the
+      chip can do that the parameters can't reach.</p>
+    <div class="toolbar">
+      <button class="btn" id="exp">⇩ Export annotations (JSON)</button>
+      <button class="btn" id="imp">⇧ Import annotations</button>
+      <input type="file" id="impfile" accept="application/json" hidden>
+    </div>
+    <div class="params-grid" id="pgrid"></div>
+  </section>
+
+  <!-- ============ DIALECTS ============ -->
+  <section class="view" id="v-dia" role="tabpanel" aria-labelledby="t-dia" hidden>
+    <p class="ladder-key">A second layer of authorship. The chip designers built the silicon; these people wrote the
+      <i>language</i> that does (or doesn't) reach it. Notice how one lineage — Microsoft BASIC — propagates across
+      makers who never wrote a sound keyword, while the British dialects (Sinclair, Acorn) were authored in-house and
+      chose to name sound. Click a dialect to see its commands.</p>
+    <h4 class="dia-h">Lineage network</h4>
+    <p class="ladder-key" style="margin-top:-6px">Machine → Dialect → Creator, with dashed arrows showing where one dialect
+      is a <i>sub-dialect of</i> another. The Microsoft trunk branches to Commodore and Applesoft (licensed, sound-less);
+      Sinclair and Acorn stand apart (in-house, sound-naming). Click any node to trace its lineage.</p>
+    <div class="netwrap"><div id="dianetmount"></div></div>
+    <h4 class="dia-h">Dialect detail</h4>
+    <div class="dia-grid" id="diagrid"></div>
+  </section>
+
+  <!-- ============ DATA ============ -->
+  <section class="view" id="v-data" role="tabpanel" aria-labelledby="t-data" hidden>
+    <p class="ladder-key">Load your own CSV to drive every view. Expected columns (header row, any order):
+      <code>MachineMaker, Start, Dialect, Command, Parameters, SoundChip, ChipDesigner</code>.
+      Rows with an empty or “—” command are read as <i>absence</i>. Your file stays in the browser.</p>
+    <div class="toolbar">
+      <button class="btn" id="csvbtn">⇧ Upload CSV</button>
+      <button class="btn" id="csvreset">↺ Restore sample data</button>
+      <input type="file" id="csvfile" accept=".csv,text/csv" hidden>
+    </div>
+    <div id="csvstatus" class="reading" style="margin-left:0">Showing bundled <b>sounds.csv</b> (PET → C64), 12 rows.</div>
+    <div class="scroller"><table id="csvtable" class="dtable"></table></div>
+  </section>
+
+  <footer>
+    Source: <code>sounds.csv</code> (PET → C64). Annotations save to this browser only; use Export to keep them with your project.
+    Abstraction axis and parameter categories are scaffolding — yours to overwrite. Likely transcription notes flagged inline (e.g. BBC chip = single SN76489).
+  </footer>
+</div>
+
+<!-- detail drawer -->
+<aside class="drawer" id="drawer" aria-hidden="true" aria-label="Detail">
+  <button class="close" id="dclose" aria-label="Close">✕</button>
+  <div id="dbody"></div>
+</aside>
+
+<script>
+/* ---------------------------------------------------------------------
+   DATA — transcribed from sounds.csv, with light scaffolding added:
+   - ab: abstraction rung 0..4 (a *proposal*, editable per-command)
+   - rawParams: verbatim from CSV
+   The user's annotations (ab override, param categories, notes) live
+   separately in localStorage keyed by command id, never overwriting source.
+--------------------------------------------------------------------- */
+const AB = [
+  {k:0,name:"Absence",       desc:"No sound command — no chip to address.",            c:"--ab0"},
+  {k:1,name:"Raw address",   desc:"Language exposes a bare memory location; 'sound' is a place, not a concept.", c:"--ab1"},
+  {k:2,name:"Data-driven",   desc:"Values are staged then fed to the machine elsewhere.", c:"--ab2"},
+  {k:3,name:"Named primitive",desc:"One keyword with musical/perceptual parameters.",   c:"--ab3"},
+  {k:4,name:"Vocabulary",    desc:"A structured, multi-voice compositional lexicon.",   c:"--ab4"},
+];
+
+const SAMPLE_ROWS = [
+  {id:"pet",   machine:"Commodore PET", maker:"Commodore", year:1978, dialect:"Commodore",     cmd:"—",            params:"",            chip:"—", designer:"—", ab:0,
+    note:"Sound is absent from the language. No dedicated sound hardware, so BASIC offers no word for it at all."},
+  {id:"trs",   machine:"TRS-80",        maker:"Tandy",     year:1979, dialect:"Microsoft",     cmd:"—",            params:"",            chip:"—", designer:"—", ab:0,
+    note:"Same silence as the PET — Microsoft BASIC here ships no sound keyword."},
+  {id:"a2",    machine:"Apple II",      maker:"Apple",     year:1978, dialect:"Applesoft",     cmd:"PEEK",         params:"-16336",      chip:"—", designer:"—", ab:1,
+    note:"No sound keyword exists. PEEK -16336 reads a magic address that happens to click the speaker. Sound is a side-effect of touching hardware — the purest materialist datum here."},
+  {id:"spec",  machine:"ZX Spectrum",   maker:"Sinclair",  year:1982, dialect:"Sinclair BASIC",cmd:"BEEP",         params:"duration pitch",chip:"Buzzer", designer:"Sinclair", ab:3,
+    note:"First time sound becomes a named abstraction with musical parameters — yet it drives a one-bit buzzer, so the concept outruns the hardware."},
+  {id:"bbc-sound",machine:"BBC Micro B",maker:"Acorn",     year:1981, dialect:"Acorn BASIC",   cmd:"SOUND",        params:"on/off",      chip:"SN76489", designer:"Texas Instruments", ab:4,
+    note:"Core of a genuine sound vocabulary. (CSV lists SN76490–93 for sibling commands; historically all one SN76489 — likely a transcription artifact.)"},
+  {id:"bbc-voice",machine:"BBC Micro B",maker:"Acorn",     year:1981, dialect:"Acorn BASIC",   cmd:"VOICE",        params:"n name",      chip:"SN76489", designer:"Texas Instruments", ab:4,
+    note:"Names a voice — sound is now addressable as a structured, multi-channel resource."},
+  {id:"bbc-chvoice",machine:"BBC Micro B",maker:"Acorn",   year:1981, dialect:"Acorn BASIC",   cmd:"CHANNELVOICE", params:"name",        chip:"SN76489", designer:"Texas Instruments", ab:4,
+    note:"Binds a named voice to a channel — compositional thinking embedded in the language."},
+  {id:"bbc-beats",machine:"BBC Micro B",maker:"Acorn",     year:1981, dialect:"Acorn BASIC",   cmd:"BEATS",        params:"n",           chip:"SN76489", designer:"Texas Instruments", ab:4,
+    note:"Time as a first-class musical unit — the language knows about rhythm."},
+  {id:"bbc-tempo",machine:"BBC Micro B",maker:"Acorn",     year:1981, dialect:"Acorn BASIC",   cmd:"TEMPO",        params:"n",           chip:"SN76489", designer:"Texas Instruments", ab:4,
+    note:"Tempo as a keyword — the apex of sound-as-vocabulary in this dataset."},
+  {id:"spec128",machine:"ZX Spectrum 128",maker:"Sinclair",year:1985, dialect:"Sinclair BASIC",cmd:"SOUND",        params:"",            chip:"AY-3-8912", designer:"General Instrument", ab:3,
+    note:"A real 3-voice PSG now sits underneath, but the SOUND keyword's surface stays thin (params blank in CSV — worth confirming)."},
+  {id:"c64-poke",machine:"Commodore 64",maker:"Commodore", year:1982, dialect:"Commodore",     cmd:"POKE",         params:"mem num",     chip:"6581 SID", designer:"MOS Technology", ab:1,
+    note:"The central irony: the most powerful home sound chip (SID 6581) is reachable only by POKEing raw memory. BASIC gives no words for filters, envelopes, voices — they exist in silicon but not in language."},
+  {id:"c64-data",machine:"Commodore 64",maker:"Commodore", year:1982, dialect:"Commodore",     cmd:"DATA",         params:"",            chip:"6581 SID", designer:"MOS Technology", ab:2,
+    note:"DATA stages register values to be POKEd in sequence — sound as a list of numbers awaiting transfer to the chip."},
+];
+
+const PARAM_CATS = ["(unclassified)","memory location","musical / perceptual","structural unit","raw value","none"];
+
+/* live dataset — replaced when a CSV is uploaded */
+let ROWS = SAMPLE_ROWS.map(r=>({...r}));
+let YEARS = deriveYears(ROWS);
+function deriveYears(rows){
+  const ys=rows.map(r=>r.year).filter(n=>!isNaN(n));
+  const lo=Math.min(...ys), hi=Math.max(...ys);
+  const out=[]; for(let y=lo;y<=hi;y++)out.push(y); return out;
+}
+
+/* ---- BASIC dialect lineage (the *language* authors, distinct from chip designers) ----
+   Sourced from public computing history. Editable scaffolding like everything else. */
+const DIALECTS = [
+  {name:"Commodore",      authors:"Microsoft (Gates, Allen, Davidoff), ported by Commodore", year:"1977", parent:"Microsoft",
+   lineage:"Commodore BASIC is a licensed Microsoft 6502 BASIC. Commodore bought it outright; it carried no sound keyword, so on PET and C64 sound is reached only through the generic POKE/PEEK/DATA already in Microsoft BASIC.",
+   src:"comp. history"},
+  {name:"Microsoft",      authors:"Bill Gates, Paul Allen, Monte Davidoff", year:"1975", parent:null,
+   lineage:"The ur-dialect (Altair BASIC, 1975) that propagated by licensing across makers. Hardware-agnostic by design — it names no sound, which is why TRS-80 and others are silent in the language.",
+   src:"comp. history"},
+  {name:"Applesoft",      authors:"Microsoft, licensed to Apple", year:"1977", parent:"Microsoft",
+   lineage:"A Microsoft floating-point BASIC licensed to Apple. Like its parent it has no sound word; the Apple II clicks its speaker only via PEEK -16336.",
+   src:"comp. history"},
+  {name:"Sinclair BASIC", authors:"John Grant (Nine Tiles) & Steve Vickers", year:"1980", parent:null,
+   lineage:"Authored in-house at Nine Tiles, not licensed from Microsoft. Grant wrote the hardware-facing code; Vickers added floating point and, crucially, named sound — BEEP gives the language a musical primitive of its own.",
+   src:"Wikipedia / Nine Tiles"},
+  {name:"Acorn BASIC",    authors:"Sophie Wilson (Acorn)", year:"1981", parent:null,
+   lineage:"Wilson wrote BBC BASIC in-house, extending Acorn Atom BASIC. It is the richest sound vocabulary here — SOUND, VOICE, ENVELOPE, TEMPO, BEATS — sound modelled as structured, multi-voice composition.",
+   src:"Wikipedia / CHM"},
+];
+
+/* ---- persistence ---- */
+const LS="ccs_sound_annot_v1";
+let store = {};
+try{ store = JSON.parse(localStorage.getItem(LS)||"{}"); }catch(e){ store={}; }
+function save(){ try{ localStorage.setItem(LS, JSON.stringify(store)); }catch(e){} }
+function entry(id){ return store[id] || (store[id]={ab:null, note:"", params:{}, withheld:""}); }
+function abOf(r){ const e=store[r.id]; return (e&&e.ab!=null)?e.ab:r.ab; }
+function cssvar(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+/* ---- legend ---- */
+const legend=document.getElementById('legend');
+legend.innerHTML = AB.map(a=>`<span><i class="chip" style="background:${cssvar(a.c)}"></i>${a.k} ${a.name}</span>`).join('');
+
+/* ====================== TEMPORAL: ladder ====================== */
+function buildGrid(){
+  const g=document.getElementById('grid');
+  g.innerHTML='';
+  g.style.gridTemplateColumns = `128px repeat(${YEARS.length},1fr)`;
+  g.style.minWidth = (128 + YEARS.length*76) + 'px';
+  // header row
+  g.insertAdjacentHTML('beforeend',`<div class="yr spacer"></div>`);
+  YEARS.forEach(y=>g.insertAdjacentHTML('beforeend',`<div class="yr">'${String(y).slice(2)}</div>`));
+  // one row per abstraction rung, top = highest
+  for(let k=AB.length-1;k>=0;k--){
+    const a=AB[k];
+    g.insertAdjacentHTML('beforeend',
+      `<div class="rung-label"><b>${a.k} · ${a.name}</b>${a.desc}</div>`);
+    YEARS.forEach(y=>{
+      const cell=document.createElement('div'); cell.className='cell';
+      ROWS.filter(r=>r.year===y && abOf(r)===k).forEach((r,i,arr)=>{
+        const n=document.createElement('button'); n.className='node'; n.dataset.node=r.id;
+        if(store[r.id]&&(store[r.id].note||Object.keys(store[r.id].params||{}).length||store[r.id].withheld)) n.classList.add('annot');
+        n.style.background=cssvar(AB[abOf(r)].c);
+        // stack horizontally if multiple in same cell
+        n.style.left = arr.length>1 ? `${18+ (64/arr.length)*i + (32/arr.length)}%` : '50%';
+        n.innerHTML = `${r.cmd}<small>${shortMachine(r.machine)}</small>`;
+        n.onclick=()=>{ if(document.getElementById('sonhover').checked) voiceRow(r); openDrawer(r); };
+        n.onmouseenter=()=>{ if(document.getElementById('sonhover').checked) voiceRow(r); };
+        cell.appendChild(n);
+      });
+      g.appendChild(cell);
+    });
+  }
+}
+function shortMachine(m){return m.replace('Commodore ','C').replace('ZX Spectrum 128','Spec128').replace('ZX Spectrum','Spec').replace('BBC Micro B','BBC').replace('BBC Micro','BBC').replace('Apple II','][').replace('Apple2','][').replace('Commodore PET','PET').replace('TRS-80','TRS');}
+
+/* ====================== DRAWER (shared by temporal + network) ====================== */
+const drawer=document.getElementById('drawer'), dbody=document.getElementById('dbody');
+document.getElementById('dclose').onclick=closeDrawer;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer();});
+function closeDrawer(){drawer.classList.remove('open');drawer.setAttribute('aria-hidden','true');}
+function openDrawer(r){
+  const e=entry(r.id), ab=abOf(r), a=AB[ab];
+  dbody.innerHTML=`
+    <h2>${r.cmd}</h2>
+    <div class="sub">${r.machine} · ${r.dialect} · '${String(r.year).slice(2)}</div>
+    <dl class="kv">
+      <dt>Parameters</dt><dd>${r.params? r.params : '<i>none in source</i>'}</dd>
+      <dt>Sound chip</dt><dd>${r.chip}</dd>
+      <dt>Designer</dt><dd>${r.designer}</dd>
+      <dt>Abstraction</dt><dd><span class="ab-pill" style="background:${cssvar(a.c)};color:#120d05">${a.k} ${a.name}</span></dd>
+    </dl>
+    <div class="reading"><b>Reading.</b> ${r.note}</div>
+    <div class="annot-box">
+      <label for="ab-${r.id}">Reassign abstraction rung (your reading)</label>
+      <select id="ab-${r.id}">
+        <option value="">— use proposed (${r.ab})</option>
+        ${AB.map(x=>`<option value="${x.k}" ${e.ab===x.k?'selected':''}>${x.k} · ${x.name}</option>`).join('')}
+      </select>
+      <label for="nt-${r.id}">Annotation</label>
+      <textarea id="nt-${r.id}" placeholder="Observation, question, metaphor, context, critique…">${e.note||''}</textarea>
+      <div class="save-state" id="ss-${r.id}"></div>
+    </div>`;
+  document.getElementById('ab-'+r.id).onchange=ev=>{
+    e.ab = ev.target.value===''?null:+ev.target.value; save(); flash(r.id);
+    buildGrid(); buildNet();
+  };
+  document.getElementById('nt-'+r.id).oninput=ev=>{ e.note=ev.target.value; save(); flash(r.id); buildGrid(); };
+  drawer.classList.add('open'); drawer.setAttribute('aria-hidden','false');
+}
+function flash(id){ const s=document.getElementById('ss-'+id); if(s){s.textContent='saved ✓'; clearTimeout(s._t); s._t=setTimeout(()=>s.textContent='',1200);} }
+
+/* ====================== NETWORK ====================== */
+function buildNet(){
+  const mount=document.getElementById('netmount');
+  // columns: commands | chips | designers
+  const cmds=ROWS.filter(r=>r.cmd!=='—');
+  const chips=[...new Set(ROWS.map(r=>r.chip).filter(c=>c!=='—'))];
+  const dess=[...new Set(ROWS.map(r=>r.designer).filter(d=>d!=='—'))];
+  const W=1040, padT=58, rowH=34, colX=[150,540,890];
+  const H=padT + Math.max(cmds.length,chips.length,dess.length)*rowH + 30;
+  const yMap=(arr)=>{const m={};arr.forEach((v,i)=>m[v]=padT+i*rowH);return m;};
+  const cy=yMap(cmds.map(c=>c.id)), chy=yMap(chips), dy=yMap(dess);
+  // designer<-chip relation
+  const chipDes={}; ROWS.forEach(r=>{if(r.chip!=='—')chipDes[r.chip]=r.designer;});
+
+  let edges='', nodes='';
+  // edges cmd->chip
+  cmds.forEach(r=>{
+    const x1=colX[0]+96,y1=cy[r.id]+8, x2=colX[1]-8,y2=chy[r.chip]+8;
+    edges+=`<path class="edge" data-c="${r.id}" data-ch="${r.chip}" d="M${x1} ${y1} C ${(x1+x2)/2} ${y1}, ${(x1+x2)/2} ${y2}, ${x2} ${y2}"/>`;
+  });
+  // edges chip->designer
+  chips.forEach(ch=>{
+    const x1=colX[1]+96,y1=chy[ch]+8,x2=colX[2]-8,y2=dy[chipDes[ch]]+8;
+    edges+=`<path class="edge" data-ch="${ch}" data-d="${chipDes[ch]}" d="M${x1} ${y1} C ${(x1+x2)/2} ${y1}, ${(x1+x2)/2} ${y2}, ${x2} ${y2}"/>`;
+  });
+  // nodes
+  cmds.forEach(r=>{
+    const col=cssvar(AB[abOf(r)].c);
+    nodes+=`<g class="nd cmd" data-id="${r.id}" data-c="${r.id}" data-ch="${r.chip}" tabindex="0" role="button" aria-label="${r.cmd}, ${r.machine}">
+      <rect x="${colX[0]-18}" y="${cy[r.id]-6}" width="116" height="28" rx="2" fill="${col}" stroke="#0007"/>
+      <text x="${colX[0]+40}" y="${cy[r.id]+13}" text-anchor="middle" font-family="VT323" font-size="18" fill="#120d05">${r.cmd}</text>
+    </g>`;
+  });
+  chips.forEach(ch=>{
+    nodes+=`<g class="nd chip" data-ch="${ch}" tabindex="0" role="button" aria-label="chip ${ch}">
+      <rect x="${colX[1]-18}" y="${chy[ch]-6}" width="116" height="28" rx="2" fill="#1b1408" stroke="var(--amber-dim)"/>
+      <text x="${colX[1]+40}" y="${chy[ch]+13}" text-anchor="middle" font-size="12" fill="var(--ink)">${ch}</text>
+    </g>`;
+  });
+  dess.forEach(d=>{
+    nodes+=`<g class="nd des" data-d="${d}" tabindex="0" role="button" aria-label="designer ${d}">
+      <rect x="${colX[2]-18}" y="${dy[d]-6}" width="150" height="28" rx="2" fill="#120d05" stroke="var(--amber-faint)"/>
+      <text x="${colX[2]+57}" y="${dy[d]+13}" text-anchor="middle" font-size="11" fill="var(--ink-dim)">${d}</text>
+    </g>`;
+  });
+  const heads=`<text class="lbl-col" x="${colX[0]+40}" y="34" text-anchor="middle">COMMAND</text>
+    <text class="lbl-col" x="${colX[1]+40}" y="34" text-anchor="middle">SOUND CHIP</text>
+    <text class="lbl-col" x="${colX[2]+57}" y="34" text-anchor="middle">DESIGNER</text>`;
+  mount.innerHTML=`<svg class="net" viewBox="0 0 ${W} ${H}" role="img" aria-label="Command to chip to designer network">${heads}${edges}${nodes}</svg>`;
+
+  // interactivity
+  const svg=mount.querySelector('svg');
+  function clearHot(){svg.querySelectorAll('.edge').forEach(e=>e.classList.remove('hot','cold'));
+    svg.querySelectorAll('.nd').forEach(n=>n.classList.remove('dim','sel'));}
+  svg.querySelectorAll('.nd').forEach(g=>{
+    const act=()=>{
+      clearHot();
+      const id=g.dataset.id, ch=g.dataset.ch, d=g.dataset.d;
+      svg.querySelectorAll('.edge').forEach(e=>e.classList.add('cold'));
+      svg.querySelectorAll('.nd').forEach(n=>n.classList.add('dim'));
+      g.classList.add('sel'); g.classList.remove('dim');
+      if(g.classList.contains('cmd')){
+        svg.querySelectorAll(`.edge[data-c="${id}"]`).forEach(e=>{e.classList.remove('cold');e.classList.add('hot');});
+        svg.querySelectorAll(`.edge[data-ch="${ch}"]`).forEach(e=>{e.classList.remove('cold');e.classList.add('hot');});
+        svg.querySelectorAll(`.nd[data-ch="${ch}"]`).forEach(n=>n.classList.remove('dim'));
+        const des=svg.querySelector(`.edge[data-ch="${ch}"]`)?.dataset.d;
+        if(des) svg.querySelectorAll(`.nd[data-d="${des}"]`).forEach(n=>n.classList.remove('dim'));
+        const r=ROWS.find(x=>x.id===id); if(r) openDrawer(r);
+      } else if(g.classList.contains('chip')){
+        svg.querySelectorAll(`.edge[data-ch="${ch}"]`).forEach(e=>{e.classList.remove('cold');e.classList.add('hot');});
+        svg.querySelectorAll(`.nd[data-ch="${ch}"]`).forEach(n=>n.classList.remove('dim'));
+        const des=chipDes[ch]; svg.querySelectorAll(`.nd[data-d="${des}"]`).forEach(n=>n.classList.remove('dim'));
+      } else if(g.classList.contains('des')){
+        svg.querySelectorAll(`.edge[data-d="${d}"]`).forEach(e=>{e.classList.remove('cold');e.classList.add('hot');
+          svg.querySelectorAll(`.nd[data-ch="${e.dataset.ch}"]`).forEach(n=>n.classList.remove('dim'));});
+        g.classList.remove('dim');
+      }
+    };
+    g.addEventListener('click',act);
+    g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();act();}});
+  });
+  svg.addEventListener('click',e=>{ if(e.target===svg) clearHot(); });
+}
+
+/* ====================== PARAMETERS ====================== */
+function tokenize(p){ return p.trim()? p.trim().split(/\s+/) : []; }
+function buildParams(){
+  const grid=document.getElementById('pgrid'); grid.innerHTML='';
+  ROWS.filter(r=>r.cmd!=='—').forEach(r=>{
+    const e=entry(r.id), toks=tokenize(r.params);
+    const card=document.createElement('div'); card.className='pcard';
+    const arity=toks.length;
+    card.innerHTML=`
+      <h3>${r.cmd}</h3>
+      <div class="meta">${r.machine} · ${r.chip} · arity ${arity}</div>
+      <div class="raw ${r.params?'':'empty'}">${r.params? r.params : 'no parameters in source'}</div>
+      ${toks.length? toks.map((t,i)=>{
+        const cur=(e.params&&e.params[i])||"(unclassified)";
+        return `<div><div class="ptag">${t}</div>
+          <select data-id="${r.id}" data-tok="${i}">
+            ${PARAM_CATS.map(c=>`<option ${c===cur?'selected':''}>${c}</option>`).join('')}
+          </select></div>`;
+      }).join('') : `<div class="ptag" style="opacity:.6">nothing to address</div>`}
+      <div class="annot-box">
+        <label>What the chip can do that these params can't reach</label>
+        <textarea data-wh="${r.id}" placeholder="e.g. SID filters, ADSR envelopes, ring-mod — present in silicon, absent from the language">${e.withheld||''}</textarea>
+        <div class="save-state" id="ps-${r.id}"></div>
+      </div>`;
+    grid.appendChild(card);
+  });
+  grid.querySelectorAll('select[data-id]').forEach(s=>{
+    s.onchange=()=>{const e=entry(s.dataset.id); (e.params=e.params||{})[s.dataset.tok]=s.value; save();
+      const ss=document.getElementById('ps-'+s.dataset.id); if(ss){ss.textContent='saved ✓';clearTimeout(ss._t);ss._t=setTimeout(()=>ss.textContent='',1200);} };
+  });
+  grid.querySelectorAll('textarea[data-wh]').forEach(t=>{
+    t.oninput=()=>{const e=entry(t.dataset.wh); e.withheld=t.value; save();
+      const ss=document.getElementById('ps-'+t.dataset.wh); if(ss){ss.textContent='saved ✓';clearTimeout(ss._t);ss._t=setTimeout(()=>ss.textContent='',1200);} };
+  });
+}
+
+/* ====================== SONIFICATION ======================
+   Each command is voiced by its possibility-space, derived from its
+   abstraction rung and parameter count — not by any real chip emulation,
+   but as a perceptual analogue of how much "sound" the language affords:
+     0 Absence      -> silence (a held rest)
+     1 Raw address  -> one bare square-wave tone, no movement
+     2 Data-driven  -> a short stepped arpeggio of flat values
+     3 Named prim.   -> a clean two-note musical interval (sine)
+     4 Vocabulary    -> a richer triad across detuned voices
+   Arity widens the voicing slightly, so BEEP (2 params) sounds fuller
+   than a bare keyword. */
+let actx=null;
+function AC(){ if(!actx) actx=new (window.AudioContext||window.webkitAudioContext)(); if(actx.state==='suspended')actx.resume(); return actx; }
+function tone(ctx,t,freq,dur,type,gain){
+  const o=ctx.createOscillator(),g=ctx.createGain();
+  o.type=type; o.frequency.value=freq;
+  g.gain.setValueAtTime(0,t);
+  g.gain.linearRampToValueAtTime(gain,t+0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+dur+0.02);
+}
+// midi-ish base per command, spread so the sequence reads as a melody of capability
+function baseFreq(r){ const semis=(String(r.cmd).charCodeAt(0)%12); return 196*Math.pow(2,semis/12); } // around G3
+function voiceRow(r, when){
+  const ctx=AC(), t=(when!=null?when:ctx.currentTime)+0.02;
+  const ab=abOf(r), f=baseFreq(r), arity=(r.params||'').trim()?r.params.trim().split(/\s+/).length:0;
+  // flash node if visible
+  const nd=document.querySelector(`.node[data-node="${r.id}"]`);
+  if(nd){ nd.classList.add('sounding'); setTimeout(()=>nd.classList.remove('sounding'), 520); }
+  let dur=0.5;
+  if(ab===0){ /* silence */ return dur; }
+  else if(ab===1){ tone(ctx,t,f,0.45,'square',0.16); }                       // one flat bare tone
+  else if(ab===2){ [0,3,5].slice(0,2+arity).forEach((s,i)=>tone(ctx,t+i*0.12,f*Math.pow(2,s/12),0.16,'square',0.13)); dur=0.5;}
+  else if(ab===3){ tone(ctx,t,f,0.5,'sine',0.2); tone(ctx,t+0.14,f*Math.pow(2,(arity?7:4)/12),0.45,'sine',0.18); }
+  else if(ab===4){ [0,4,7,12].slice(0,2+Math.min(arity,2)).forEach((s,i)=>{const ty=i%2?'triangle':'sine';
+        tone(ctx,t,f*Math.pow(2,s/12)*(1+i*0.002),0.7,ty,0.13);}); dur=0.8; }
+  return dur;
+}
+let seqTimers=[];
+function stopSeq(){ seqTimers.forEach(clearTimeout); seqTimers=[]; const b=document.getElementById('sonall'); b.classList.remove('playing'); b.textContent='▶ Sonify the timeline'; }
+function playSeq(){
+  stopSeq(); AC();
+  const ordered=[...ROWS].sort((a,b)=> a.year-b.year || abOf(a)-abOf(b));
+  const b=document.getElementById('sonall'); b.classList.add('playing'); b.textContent='■ Stop';
+  let acc=0;
+  ordered.forEach(r=>{
+    seqTimers.push(setTimeout(()=>voiceRow(r), acc*1000));
+    const ab=abOf(r); acc += (ab===0?0.45: ab===4?0.95: ab===2?0.6:0.62);
+  });
+  seqTimers.push(setTimeout(stopSeq, acc*1000+200));
+}
+document.getElementById('sonall').onclick=()=>{
+  if(document.getElementById('sonall').classList.contains('playing')) stopSeq(); else playSeq();
+};
+
+/* ====================== DIALECTS ====================== */
+function buildDialects(){
+  const grid=document.getElementById('diagrid'); grid.innerHTML='';
+  // dialects present in current dataset, plus any known lineage entries
+  const present=[...new Set(ROWS.map(r=>r.dialect).filter(Boolean))];
+  const known=Object.fromEntries(DIALECTS.map(d=>[d.name,d]));
+  present.forEach(name=>{
+    const meta=known[name];
+    const rows=ROWS.filter(r=>r.dialect===name);
+    const card=document.createElement('div'); card.className='dcard';
+    const cmds=rows.map(r=> r.cmd==='—'
+        ? `<button class="silent" title="no sound command">∅ silent</button>`
+        : `<button data-son="${r.id}" title="voice this command">${r.cmd}</button>`).join('');
+    card.innerHTML=`
+      <h3>${name}</h3>
+      <div class="who"><b>Language authors</b>${meta?meta.authors:'—'}${meta?` · ${meta.year}`:''}</div>
+      <p class="lin">${meta?meta.lineage:'No lineage note for this dialect yet — add one in your own annotations.'}</p>
+      <div class="cmds">${cmds}</div>
+      ${meta?`<span class="src">▸ ${meta.src}</span>`:''}`;
+    grid.appendChild(card);
+  });
+  grid.querySelectorAll('button[data-son]').forEach(btn=>{
+    const r=ROWS.find(x=>x.id===btn.dataset.son);
+    btn.onclick=()=>{ voiceRow(r); openDrawer(r); };
+  });
+  buildDiaNet();
+}
+
+/* ---- lineage network: Machine -> Dialect -> Creator, plus sub-dialect arrows ---- */
+function buildDiaNet(){
+  const mount=document.getElementById('dianetmount'); if(!mount) return;
+  const known=Object.fromEntries(DIALECTS.map(d=>[d.name,d]));
+  // build node sets from the live dataset
+  const machines=[...new Set(ROWS.map(r=>r.machine).filter(Boolean))];
+  const dialects=[...new Set(ROWS.map(r=>r.dialect).filter(Boolean))];
+  // creators: prefer known authors; fall back to a placeholder
+  const dialCreator={}; dialects.forEach(d=>dialCreator[d]= known[d]?known[d].authors : '—');
+  const creators=[...new Set(Object.values(dialCreator).filter(c=>c!=='—'))];
+  // machine -> dialect (a machine can list one dialect here)
+  const machDialect={}; ROWS.forEach(r=>{ if(r.machine&&r.dialect) machDialect[r.machine]=r.dialect; });
+  // whether a dialect names sound (any non-absent command) — colours the dialect node
+  const namesSound={}; dialects.forEach(d=>namesSound[d]=ROWS.some(r=>r.dialect===d && r.cmd!=='—'));
+
+  const colX=[150, 470, 840], W=1080, padT=58, rowH=40;
+  const nMach=machines.length, nDia=dialects.length, nCre=creators.length;
+  const H=padT + Math.max(nMach,nDia,nCre)*rowH + 30;
+  const yEven=(arr,n)=>{const m={};const span=(Math.max(n,1)-0); arr.forEach((v,i)=>{
+    // vertically centre each column within the tallest column
+    const tall=Math.max(nMach,nDia,nCre); const off=(tall-arr.length)*rowH/2;
+    m[v]=padT+off+i*rowH;}); return m;};
+  const my=yEven(machines), dy=yEven(dialects), cyy=yEven(creators);
+
+  let edges='',subedges='',nodes='';
+  // machine -> dialect
+  machines.forEach(mc=>{ const d=machDialect[mc]; if(!d)return;
+    const x1=colX[0]+108,y1=my[mc]+8,x2=colX[1]-8,y2=dy[d]+8;
+    edges+=`<path class="edge" data-m="${enc(mc)}" data-dia="${enc(d)}" d="M${x1} ${y1} C ${(x1+x2)/2} ${y1}, ${(x1+x2)/2} ${y2}, ${x2} ${y2}"/>`;
+  });
+  // dialect -> creator
+  dialects.forEach(d=>{ const cr=dialCreator[d]; if(cr==='—')return;
+    const x1=colX[1]+108,y1=dy[d]+8,x2=colX[2]-8,y2=cyy[cr]+8;
+    edges+=`<path class="edge" data-dia="${enc(d)}" data-cre="${enc(cr)}" d="M${x1} ${y1} C ${(x1+x2)/2} ${y1}, ${(x1+x2)/2} ${y2}, ${x2} ${y2}"/>`;
+  });
+  // sub-dialect of: dialect -> parent dialect (both in dialect column) — curved arc on the right side
+  dialects.forEach(d=>{ const p=known[d]&&known[d].parent; if(!p||!dy[p])return;
+    const x=colX[1]+54, y1=dy[d]+8, y2=dy[p]+8, bow=Math.max(46, Math.abs(y1-y2)*0.5);
+    subedges+=`<path class="subedge" data-dia="${enc(d)}" data-parent="${enc(p)}"
+      marker-end="url(#arr)" d="M${x} ${y1} C ${x+bow} ${y1}, ${x+bow} ${y2}, ${x} ${y2}"/>`;
+  });
+  // nodes
+  machines.forEach(mc=>{
+    nodes+=`<g class="nd mach" data-m="${enc(mc)}" tabindex="0" role="button" aria-label="machine ${mc}">
+      <rect x="${colX[0]-18}" y="${my[mc]-7}" width="128" height="30" rx="2" fill="#120d05" stroke="var(--amber-faint)"/>
+      <text x="${colX[0]+46}" y="${my[mc]+12}" text-anchor="middle" font-size="11" fill="var(--ink-dim)">${shortMachine(mc)}</text>
+    </g>`;
+  });
+  dialects.forEach(d=>{
+    const fill = namesSound[d] ? cssvar('--ab4') : cssvar('--ab1');
+    nodes+=`<g class="nd dia" data-dia="${enc(d)}" tabindex="0" role="button" aria-label="dialect ${d}${namesSound[d]?', names sound':', no sound keyword'}">
+      <rect x="${colX[1]-18}" y="${dy[d]-7}" width="128" height="30" rx="2" fill="${fill}" stroke="#0007"/>
+      <text x="${colX[1]+46}" y="${dy[d]+12}" text-anchor="middle" font-family="VT323" font-size="17" fill="#120d05">${d}</text>
+    </g>`;
+  });
+  creators.forEach(cr=>{
+    nodes+=`<g class="nd cre" data-cre="${enc(cr)}" tabindex="0" role="button" aria-label="creator ${cr}">
+      <rect x="${colX[2]-18}" y="${cyy[cr]-7}" width="200" height="30" rx="2" fill="#160f06" stroke="var(--amber-dim)"/>
+      <text x="${colX[2]+82}" y="${cyy[cr]+12}" text-anchor="middle" font-size="10.5" fill="var(--ink)">${creatorShort(cr)}</text>
+    </g>`;
+  });
+  const heads=`<text class="lbl-col" x="${colX[0]+46}" y="34" text-anchor="middle">MACHINE</text>
+    <text class="lbl-col" x="${colX[1]+46}" y="34" text-anchor="middle">DIALECT</text>
+    <text class="lbl-col" x="${colX[2]+82}" y="34" text-anchor="middle">CREATOR</text>`;
+  const defs=`<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0 0 L10 5 L0 10 z" fill="var(--amber)"/></marker></defs>`;
+  const legend=`<g font-size="10.5" fill="var(--ink-dim)" font-family="Space Mono">
+    <rect x="${colX[1]-18}" y="${H-22}" width="11" height="11" rx="2" fill="${cssvar('--ab4')}"/>
+    <text x="${colX[1]-2}" y="${H-13}">names sound</text>
+    <rect x="${colX[1]+92}" y="${H-22}" width="11" height="11" rx="2" fill="${cssvar('--ab1')}"/>
+    <text x="${colX[1]+108}" y="${H-13}">no sound keyword</text>
+    <path d="M${colX[1]+230} ${H-16} l30 0" class="subedge" marker-end="url(#arr)"/>
+    <text x="${colX[1]+268}" y="${H-13}">sub-dialect of</text></g>`;
+  mount.innerHTML=`<svg class="net" viewBox="0 0 ${W} ${H}" role="img" aria-label="Machine to dialect to creator lineage network">${defs}${heads}${edges}${subedges}${nodes}${legend}</svg>`;
+
+  // interactivity: highlight a node's full lineage
+  const svg=mount.querySelector('svg');
+  function clear(){svg.querySelectorAll('.edge,.subedge').forEach(e=>e.classList.remove('hot','cold'));
+    svg.querySelectorAll('.nd').forEach(n=>n.classList.remove('dim','sel'));}
+  svg.querySelectorAll('.nd').forEach(g=>{
+    const act=()=>{
+      clear();
+      svg.querySelectorAll('.edge,.subedge').forEach(e=>e.classList.add('cold'));
+      svg.querySelectorAll('.nd').forEach(n=>n.classList.add('dim'));
+      g.classList.add('sel'); g.classList.remove('dim');
+      const lightDialect=(dEnc)=>{
+        svg.querySelectorAll(`.nd.dia[data-dia="${dEnc}"]`).forEach(n=>n.classList.remove('dim'));
+        svg.querySelectorAll(`.edge[data-dia="${dEnc}"]`).forEach(e=>{e.classList.remove('cold');e.classList.add('hot');
+          const mc=e.dataset.m, cr=e.dataset.cre;
+          if(mc) svg.querySelectorAll(`.nd.mach[data-m="${mc}"]`).forEach(n=>n.classList.remove('dim'));
+          if(cr) svg.querySelectorAll(`.nd.cre[data-cre="${cr}"]`).forEach(n=>n.classList.remove('dim'));});
+        // sub-dialect arcs both directions
+        svg.querySelectorAll(`.subedge[data-dia="${dEnc}"]`).forEach(e=>{e.classList.remove('cold');e.classList.add('hot');
+          svg.querySelectorAll(`.nd.dia[data-dia="${e.dataset.parent}"]`).forEach(n=>n.classList.remove('dim'));});
+        svg.querySelectorAll(`.subedge[data-parent="${dEnc}"]`).forEach(e=>{e.classList.remove('cold');e.classList.add('hot');
+          svg.querySelectorAll(`.nd.dia[data-dia="${e.dataset.dia}"]`).forEach(n=>n.classList.remove('dim'));});
+      };
+      if(g.classList.contains('dia')){ lightDialect(g.dataset.dia); }
+      else if(g.classList.contains('mach')){
+        const e=svg.querySelector(`.edge[data-m="${g.dataset.m}"]`); if(e){ lightDialect(e.dataset.dia); }
+      } else if(g.classList.contains('cre')){
+        svg.querySelectorAll(`.edge[data-cre="${g.dataset.cre}"]`).forEach(e=>lightDialect(e.dataset.dia));
+      }
+    };
+    g.addEventListener('click',act);
+    g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();act();}});
+  });
+  svg.addEventListener('click',e=>{ if(e.target===svg) clear(); });
+}
+function enc(s){return String(s).replace(/"/g,'&quot;');}
+function creatorShort(c){return c.length>30? c.replace(/\(.*?\)/g,'').replace(/,.*$/,'').trim()+'…' : c;}
+
+/* ====================== CSV ====================== */
+function parseCSV(text){
+  // simple RFC-ish parser handling quotes and BOM
+  text=text.replace(/^\uFEFF/,'');
+  const rows=[]; let row=[],cur='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=c; }
+    else { if(c==='"')q=true; else if(c===','){row.push(cur);cur='';}
+      else if(c==='\n'){row.push(cur);rows.push(row);row=[];cur='';}
+      else if(c==='\r'){} else cur+=c; } }
+  if(cur.length||row.length){row.push(cur);rows.push(row);}
+  return rows.filter(r=>r.some(c=>c.trim()!==''));
+}
+function col(headers,...names){ for(const n of names){const i=headers.findIndex(h=>h.toLowerCase().replace(/[^a-z0-9]/g,'')===n.toLowerCase().replace(/[^a-z0-9]/g,''));if(i>=0)return i;} return -1; }
+function rowsFromCSV(text){
+  const grid=parseCSV(text); if(grid.length<2) throw new Error('empty');
+  const H=grid[0].map(s=>s.trim());
+  const ci={maker:col(H,'MachineMaker','Machine','Maker'),year:col(H,'Start','Year','Released'),
+    dialect:col(H,'Dialect'),cmd:col(H,'Command','Cmd'),params:col(H,'Parameters','Params'),
+    chip:col(H,'SoundChip','SouhdChip','Chip'),des:col(H,'ChipDesigner','Designer')};
+  const out=[];
+  grid.slice(1).forEach((r,idx)=>{
+    const g=i=> i>=0&&r[i]!=null? r[i].trim():'';
+    const maker=g(ci.maker), cmdRaw=g(ci.cmd);
+    const cmd=(cmdRaw===''||cmdRaw==='-')?'—':cmdRaw;
+    const chipRaw=g(ci.chip), chip=(chipRaw===''||chipRaw==='-')?'—':chipRaw;
+    const desRaw=g(ci.des), des=(desRaw===''||desRaw==='-')?'—':desRaw;
+    const ab = cmd==='—' ? 0
+      : /^(POKE|PEEK)$/i.test(cmd) ? 1
+      : /^DATA$/i.test(cmd) ? 2
+      : (chip==='—') ? 1 : 3;  // default heuristic; user can reassign
+    out.push({ id:'r'+idx+'-'+cmd.toLowerCase().replace(/[^a-z0-9]/g,''),
+      machine:maker, maker, year:parseInt(g(ci.year),10), dialect:g(ci.dialect),
+      cmd, params:g(ci.params), chip, designer:des, ab,
+      note:'Imported row — abstraction rung is a heuristic guess; reassign it from your own reading.' });
+  });
+  return out;
+}
+function loadDataset(rows, label){
+  ROWS=rows; YEARS=deriveYears(rows);
+  buildGrid(); buildNet(); buildParams(); buildDialects(); buildTable();
+  document.getElementById('csvstatus').innerHTML=label;
+}
+function buildTable(){
+  const t=document.getElementById('csvtable');
+  const cols=['machine','year','dialect','cmd','params','chip','designer'];
+  const head=['Machine maker','Start','Dialect','Command','Parameters','Sound chip','Chip designer'];
+  t.innerHTML=`<thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${
+    ROWS.map(r=>`<tr>${cols.map(c=>{
+      let v=r[c]; if((v===''||v==='—')) return `<td class="absent">${c==='cmd'?'∅ absent':'—'}</td>`;
+      return `<td>${v}</td>`;}).join('')}</tr>`).join('')}</tbody>`;
+}
+document.getElementById('csvbtn').onclick=()=>document.getElementById('csvfile').click();
+document.getElementById('csvfile').onchange=ev=>{
+  const f=ev.target.files[0]; if(!f)return; const rd=new FileReader();
+  rd.onload=()=>{ try{ const rows=rowsFromCSV(rd.result);
+      if(!rows.length) throw new Error('no rows');
+      loadDataset(rows, `Loaded <b>${f.name}</b> — ${rows.length} rows. Abstraction rungs are heuristic; reassign from your reading.`);
+    }catch(e){ document.getElementById('csvstatus').innerHTML='<b style="color:#e08">Could not parse that CSV.</b> Check it has a header row with the expected columns.'; }
+  };
+  rd.readAsText(f);
+};
+document.getElementById('csvreset').onclick=()=>loadDataset(SAMPLE_ROWS.map(r=>({...r})),'Showing bundled <b>sounds.csv</b> (PET → C64), 12 rows.');
+
+/* ---- export / import ---- */
+document.getElementById('exp').onclick=()=>{
+  const blob=new Blob([JSON.stringify({generated:new Date().toISOString(),annotations:store},null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='sound-basic-annotations.json'; a.click();
+};
+document.getElementById('imp').onclick=()=>document.getElementById('impfile').click();
+document.getElementById('impfile').onchange=ev=>{
+  const f=ev.target.files[0]; if(!f)return; const rd=new FileReader();
+  rd.onload=()=>{try{const j=JSON.parse(rd.result); store=j.annotations||j; save(); buildGrid();buildNet();buildParams();buildDialects();}catch(e){alert('Could not read that file.');}};
+  rd.readAsText(f);
+};
+
+/* ---- tabs ---- */
+const tabs=[...document.querySelectorAll('.tab')];
+tabs.forEach(t=>t.onclick=()=>{
+  tabs.forEach(x=>x.setAttribute('aria-selected', x===t));
+  document.querySelectorAll('.view').forEach(v=>{const on=v.id==='v-'+t.id.slice(2);v.classList.toggle('active',on);v.hidden=!on;});
+  if(t.id==='t-net') buildNet();
+  if(t.id==='t-dia') buildDialects();
+  if(t.id==='t-data') buildTable();
+});
+
+buildGrid(); buildParams();
+</script>
+</body>
+</html>
